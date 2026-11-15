@@ -83,7 +83,10 @@ typedef struct {
 #define FD6818_REG_DCS_CODE	0x08	// DCS word, low then high 12 bits (bit 15 marks the high half)
 #define FD6818_REG_CSS_STATUS	0x0C	// b10 CTCSS, b14 DCS normal, b15 DCS inverted detected; b9 synthesizer locked
 #define FD6818_CSS_PLL_LOCK	0x0200u
+#define FD6818_REG_SCAN_HI	0x0D	// b15 busy; b10:0 the frequency scan result's high bits
+#define FD6818_REG_SCAN_LO	0x0E	// the frequency scan result's low 16 bits (10 Hz units)
 #define FD6818_REG_BAND_A	0x1A
+#define FD6818_REG_SCAN_CTRL	0x32	// b15:14 scan time (00 = 0.2 s); b0 enable
 #define FD6818_REG_STATE	0x30
 #define FD6818_REG_GAIN		0x13	// receiver gain: FM and DMR the variant's word; in AM the gain loop's table (fd6818_am_status)
 #define FD6818_REG_POWER	0x37	// block enables: 0x1F0F receive, 0x1D11 / 0x1D00 receiver asleep (FM / DMR)
@@ -98,8 +101,13 @@ typedef struct {
 #define FD6818_REG_SUBAUDIO	0x51
 #define FD6818_REG_CSS_THRESH	0x52
 #define FD6818_REG_NOISE	0x65
+#define FD6818_REG_CSS_CTCSS	0x68	// b15 busy; b12:0 the CTCSS frequency found
+#define FD6818_REG_CSS_DCS_HI	0x69	// b15 busy; b14 24-bit; b11:0 the DCS word's high bits
+#define FD6818_REG_CSS_DCS_LO	0x6A	// b11:0 the DCS word's low bits
 #define FD6818_REG_RSSI		0x67
 #define FD6818_REG_TONE1	0x71
+
+#define FD6818_SCAN_ENABLE	0x0001u
 
 // 0x30 states: always through idle between RX and TX (8.3). RX and TX are requests to fd6818_set_state: the variant's
 // sequence ends in these words but may write more before them. dev->state holds the last word written
@@ -190,6 +198,15 @@ bool fd6818_pll_locked(fd6818_t *dev, uint32_t timeout_ms);
 #define FD6818_DETECT_RETRY	3u
 uint8_t fd6818_detect(fd6818_t *dev, rfbus_t *bus, const fd6818_variant_t *const *v, uint8_t n, uint32_t hz,
 		      uint32_t timeout_ms);
+// Hardware frequency scan (BK4819-class, REG_32 b0): start, stop, and the carrier in Hz from REG_0D/0E.
+// False while the scan is busy or the part doesn't answer. The scan uses the current receive path.
+void fd6818_scan_start(fd6818_t *dev);
+void fd6818_scan_stop(fd6818_t *dev);
+bool fd6818_scan_result(fd6818_t *dev, uint32_t *hz);
+// CSS scan results: CTCSS Hz x 10, or the DCS 9-bit code (023 -> 0x13) and its polarity.
+// False when the chip reports busy or the DCS word is not one of the 512 Golay codes.
+bool fd6818_css_ctcss(fd6818_t *dev, uint16_t *hz_x10);
+bool fd6818_css_dcs(fd6818_t *dev, uint16_t *code, bool *inverted);
 // Analog TX preparation writes (0x3F, 0x40, 0x37) before switching to TX (8.3, FM only)
 void fd6818_fm_tx_prepare(fd6818_t *dev);
 // TX CTCSS from the FD6818 (hz_x10 = 0: sub-audio off)

@@ -2637,6 +2637,10 @@ msgid " open  Back"
 msgstr " abrir  Atrás"
 
 #: core/ui/ui_menus.c
+msgid "F counter"
+msgstr "Contador F"
+
+#: core/ui/ui_menus.c
 msgid "USB network"
 msgstr "Red USB"
 
@@ -2655,6 +2659,10 @@ msgstr "Zonas/Can recibidos"
 #: core/ui/ui_menus.c
 msgid "Dual watch"
 msgstr "Doble escucha"
+
+#: core/ui/ui_menus.c
+msgid "Done"
+msgstr "Hecho"
 
 #: core/ui/ui_menus.c
 msgid "Network"
@@ -2679,6 +2687,10 @@ msgstr "1m/tenue"
 #: core/ui/ui_menus.c
 msgid "2m/dim"
 msgstr "2m/tenue"
+
+#: core/ui/ui_menus.c
+msgid "F counter: VFO, FM only"
+msgstr "Contador F: solo VFO y FM"
 
 #: core/ui/ui_menus.c
 msgid "Never"
@@ -3303,6 +3315,50 @@ msgstr "Escaneo detenido aquí"
 #: core/ui/ui_menus.c
 msgid "Edit scan lists in qdmr"
 msgstr "Edita listas de escaneo en qdmr"
+
+#: core/ui/ui_menus.c
+msgid "Search Freq"
+msgstr "Buscar frec."
+
+#: core/ui/ui_menus.c
+msgid "Search Tone"
+msgstr "Buscar tono"
+
+#: core/ui/ui_menus.c
+msgid "Complete"
+msgstr "Completo"
+
+#: core/ui/ui_menus.c
+msgid "Failed"
+msgstr "Fallido"
+
+#: core/ui/ui_menus.c
+msgid "Freq:"
+msgstr "Frec:"
+
+#: core/ui/ui_menus.c
+msgid "Freq:---.-----"
+msgstr "Frec:---.-----"
+
+#: core/ui/ui_menus.c
+msgid "Tone:"
+msgstr "Tono:"
+
+#: core/ui/ui_menus.c
+msgid "Tone:None"
+msgstr "Tono:Ninguno"
+
+#: core/ui/ui_menus.c
+msgid "Tone:---"
+msgstr "Tono:---"
+
+#: core/ui/ui_menus.c
+msgid "OK done  # again  Back stop"
+msgstr "OK hecho  # otra vez  Atrás parar"
+
+#: core/ui/ui_menus.c
+msgid "Scanning again"
+msgstr "Buscando otra vez"
 
 #: core/ui/ui_menus.c
 msgid "In use"

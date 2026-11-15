@@ -21,6 +21,8 @@ CONFIG_DISPLAY_INSET_TOP ?= 5
 CONFIG_DISPLAY_INSET_BOTTOM ?= 5
 # VOX reads the microphone level through hal_power_t.mic_level, which this board doesn't have yet
 CONFIG_VOX ?= n
+# Close Call / F counter: the FD6818's BK4819-class hardware frequency and CTCSS/DCS scan (radio_dm32.c)
+CONFIG_F_COUNTER ?= y
 # The platform's three TCP connections; a fourth costs about 1.4 KB of main RAM. ci's maximal configuration has
 # every switch but USB and USB_NETWORK (platform/hrc7000/config.mk), and NAND_STORAGE (below), and also keeps about
 # 0.5 KB free

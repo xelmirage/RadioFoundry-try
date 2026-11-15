@@ -273,6 +273,70 @@ void fd6818_set_state(fd6818_t *dev, uint16_t state)
 	}
 }
 
+void fd6818_scan_start(fd6818_t *dev)
+{
+	fd6818_write(dev, FD6818_REG_SCAN_CTRL,
+		     (uint16_t)(fd6818_read(dev, FD6818_REG_SCAN_CTRL) | FD6818_SCAN_ENABLE));
+}
+
+void fd6818_scan_stop(fd6818_t *dev)
+{
+	fd6818_write(dev, FD6818_REG_SCAN_CTRL,
+		     (uint16_t)(fd6818_read(dev, FD6818_REG_SCAN_CTRL) & ~FD6818_SCAN_ENABLE));
+}
+
+bool fd6818_scan_result(fd6818_t *dev, uint32_t *hz)
+{
+	uint16_t hi = fd6818_read(dev, FD6818_REG_SCAN_HI);
+	if (hi & 0x8000u) {
+		return false;	// still busy
+	}
+	uint32_t hz10 = ((uint32_t)(hi & 0x07FFu) << 16) | fd6818_read(dev, FD6818_REG_SCAN_LO);
+	*hz = hz10 * 10u;
+	return true;
+}
+
+bool fd6818_css_ctcss(fd6818_t *dev, uint16_t *hz_x10)
+{
+	uint16_t r = fd6818_read(dev, FD6818_REG_CSS_CTCSS);
+	if (r & 0x8000u) {
+		return false;	// scanning, no result yet
+	}
+	uint32_t v = r & 0x1FFFu;
+	// REG_68 / 20.64888 Hz, rounded to Hz x 10
+	*hz_x10 = (uint16_t)((v * 10000u + 10324u) / 20649u);
+	return true;
+}
+
+bool fd6818_css_dcs(fd6818_t *dev, uint16_t *code, bool *inverted)
+{
+	uint16_t hi = fd6818_read(dev, FD6818_REG_CSS_DCS_HI);
+	if (hi & 0x8000u) {
+		return false;	// scanning, no result yet
+	}
+	uint16_t lo = fd6818_read(dev, FD6818_REG_CSS_DCS_LO);
+	uint16_t hi2 = fd6818_read(dev, FD6818_REG_CSS_DCS_HI);
+	uint16_t lo2 = fd6818_read(dev, FD6818_REG_CSS_DCS_LO);
+	if ((hi2 & 0x8000u) || hi2 != hi || lo2 != lo) {
+		return false;	// the scan moved between the two words: a torn result
+	}
+	uint32_t word = (((uint32_t)(hi & 0x0FFFu) << 12) | (lo & 0x0FFFu)) & 0x7FFFFFu;
+	for (uint16_t c = 0; c < 0x200u; c++) {
+		uint32_t w = subaudio_dcs_word(c);
+		if (w == word) {
+			*code = c;
+			*inverted = false;
+			return true;
+		}
+		if (((~w) & 0x7FFFFFu) == word) {
+			*code = c;
+			*inverted = true;
+			return true;
+		}
+	}
+	return false;	// not a DCS word
+}
+
 void fd6818_fm_tx_prepare(fd6818_t *dev)
 {
 	write_table(dev, dev->variant->fm_tx_prepare, dev->variant->fm_tx_prepare_n);

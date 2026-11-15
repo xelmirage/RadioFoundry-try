@@ -46,6 +46,25 @@ The scan actions:
 | 2 | Stay here | Stops the scan on this channel |
 | 3 | Always skip | Not built yet. Edit scan lists in qdmr |
 
+## F counter (Close Call)
+
+On a radio whose RF chip has the hardware scan, **Tools > F counter** (the row after **Scan**) searches for a nearby
+carrier in the current receive path ([which radios](../feature-matrix.md)).
+
+1. Put the radio in the **VFO** on an **FM** frequency.
+2. **OK**, **6** (Tools), **Down** to **F counter**, **OK**.
+3. **Search Freq** finds a carrier: three results within 1 kHz confirm it. The radio tunes to it and shows
+   **Search Tone**. A hit must be clearly above the radio's squelch; weak signals are passed over, and a higher
+   squelch setting makes the search stricter.
+4. **Complete** shows the frequency (10 Hz steps) and the CTCSS or DCS it found; **Tone:None** when the signal has no
+   sub-audio. If no tone is found within 16 s, the frequency is kept and the tone shows none.
+5. **OK** leaves the VFO on the found frequency. **#** starts a new search without leaving the screen. **Back** stops
+   the search and restores the VFO frequency it started on.
+
+The frequency is the RF chip's measurement. Its absolute accuracy follows the radio's reference, so it is not a
+calibrated frequency counter. The search covers the current front-end path, not the whole band. **F counter** is not
+available on a radio without the RF chip's scan, and it does not run on a DMR channel or outside the VFO.
+
 ## Dual watch
 
 Dual watch listens on two channels, A and B, and you talk on one of them. Each can be any channel of any zone, or the

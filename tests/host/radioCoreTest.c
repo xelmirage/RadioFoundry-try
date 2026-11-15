@@ -3117,6 +3117,7 @@ void radio_req_tone_burst(bool on, uint32_t max_ms) { (void)on; (void)max_ms; }
 void radio_req_dtmf(char digit, bool down) { req(RREQ_DTMF, (uint8_t)digit | (down ? 0x100 : 0)); }
 bool radio_dtmf_ready(void) { return sm.view.dtmf_ready; }
 void radio_req_scan(uint8_t cmd) { req(RREQ_SCAN, cmd); }
+void radio_req_close_call(bool start) { req(RREQ_CLOSE_CALL, start ? 1 : 0); }
 void radio_req_vfo_step_size(uint32_t hz) { req(RREQ_VFO_STEP_SIZE, (int32_t)hz); }
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 {

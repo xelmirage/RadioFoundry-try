@@ -19,6 +19,9 @@
 #include "radio/tones.h"
 #include "radio/mic_gain.h"
 #include "radio/ref_trim.h"
+#if CONFIG_F_COUNTER
+#include "radio/close_call.h"
+#endif
 #include "radio/radio_am.h"
 #include "radio/radio_bands.h"
 #include "input/keyassign.h"
@@ -5323,7 +5326,7 @@ void ui_crash_tick(uint32_t now_ms)
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. The one a radio may not have (Battery) is last, so no radio has a gap; a build
 // without diagnostics skips 7
-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_BATTERY, T_ZONE_OFFER, T_COUNT };
+enum { T_SCAN, T_F_COUNTER, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_BATTERY, T_ZONE_OFFER, T_COUNT };
 
 // A tool this build or radio doesn't have is left out of the list (Battery, Supply on a radio that measures its DC
 // input instead, is left out where the radio measures neither)
@@ -5334,7 +5337,25 @@ static bool tool_shown(uint16_t i)
 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
 #endif
 	return (i != T_DIAG || CONFIG_DIAG) && (i != T_BATTERY || board_volts() != BOARD_VOLTS_NONE) &&
-	       i != T_ZONE_OFFER;
+	       (i != T_F_COUNTER || CONFIG_F_COUNTER) && i != T_ZONE_OFFER;
+}
+
+// The digit that opens a tool. The F counter has none (scroll to it); the zone offer's 10 shows as 0.
+static uint16_t tool_number(uint16_t i)
+{
+	switch (i) {
+	case T_SCAN: return 1;
+	case T_POSITION: return 2;
+	case T_HOTSPOT: return 3;
+	case T_USB_NET: return 4;
+	case T_SFR: return 5;
+	case T_ROAM: return 6;
+	case T_DIAG: return 7;
+	case T_APRS: return 8;
+	case T_BATTERY: return 9;
+	case T_ZONE_OFFER: return 10;
+	default: return 0;
+	}
 }
 
 // The hint names the last number ("1-9 open"): the highest tool this radio has. Built in the language in use on each
@@ -5348,7 +5369,10 @@ static uint16_t tools_count(void)
 	for (uint16_t i = 0; i < T_COUNT; i++) {
 		if (tool_shown(i)) {
 			n++;
-			last = (uint16_t)(i + 1u);
+			uint16_t num = tool_number(i);
+			if (num > last) {
+				last = num;
+			}
 		}
 	}
 	sbuf_t b;
@@ -5371,15 +5395,18 @@ static uint16_t tools_row(uint16_t row)
 
 static void tools_item(uint16_t row, ui_item_t *it)
 {
-	static const char *const names[] = { TRN("Scan"), TRN("Position"), TRN("Hotspot"), TRN("USB network"),
-					     TRN("Single-freq repeater"), TRN("Roaming"), TRN("Diagnostics"), "APRS",
+	static const char *const names[] = { TRN("Scan"), TRN("F counter"), TRN("Position"), TRN("Hotspot"),
+					     TRN("USB network"), TRN("Single-freq repeater"), TRN("Roaming"), TRN("Diagnostics"), "APRS",
 					     TRN("Battery"), TRN("Zones/Chs Received") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
 	str_copy(it->label, sizeof it->label, i == T_BATTERY && board_volts() == BOARD_VOLTS_SUPPLY ? TR("Supply") :
 		 tr(names[i]));
-	item_num(it, (uint16_t)(i + 1u));	// the tool's own number, not its row (see the enum)
+	item_num(it, tool_number(i));	// the tool's own number, not its row (see the enum)
+	if (i == T_F_COUNTER) {
+		it->num = 0;	// no digit: scroll to it, next to Scan
+	}
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 	switch (i) {
@@ -5394,6 +5421,12 @@ static void tools_item(uint16_t row, ui_item_t *it)
 		if (!(feats() & UI_FEAT_SCAN))
 			it->flags |= UI_ITEM_DIM;
 		break;
+#if CONFIG_F_COUNTER
+	case T_F_COUNTER:
+		sb_str(&b, ui_view()->cc_phase == CC_OFF ? TR("Off") :
+		       ui_view()->cc_phase == CC_DONE ? TR("Done") : TR("On"));
+		break;
+#endif
 	case T_POSITION:
 		if (!(feats() & UI_FEAT_GPS))
 			it->flags |= UI_ITEM_DIM;
@@ -5463,6 +5496,19 @@ static void tools_select(uint16_t row, bool hold)
 			ui_scan_toggle();	// says what scans: the zone, or the band in the VFO (dual watch ends)
 		}
 		break;
+#if CONFIG_F_COUNTER
+	case T_F_COUNTER: {
+		const radio_view_t *v = ui_view();
+		if (!v->vfo || v->ch.mode != RADIO_MODE_FM) {
+			ui_toast(TR("F counter: VFO, FM only"));
+		} else {
+			ui_st.scanning = false;
+			ui_svc_close_call(true);
+			ui_push(SCR_F_COUNTER, 0);
+		}
+		break;
+	}
+#endif
 	case T_POSITION: ui_push(CONFIG_GPS_SKY ? SCR_GPS : SCR_INFO, INFO_POSITION); break;
 	case T_HOTSPOT: ui_push(SCR_INFO, INFO_HOTSPOT); break;
 	case T_USB_NET: ui_push(SCR_INFO, INFO_USB_NET); break;
@@ -6570,12 +6616,13 @@ static const ui_scr_def_t picker_screen = {
 
 // ======================= Scan: what to do with the channel that stopped it =======================
 
+static const char *const scan_names[] = { TRN("Skip channel for now"), TRN("Stay here"), TRN("Always skip") };
+
 static uint16_t scan_count(void) { return 3; }
 
 static void scan_item(uint16_t i, ui_item_t *it)
 {
-	static const char *const names[] = { TRN("Skip channel for now"), TRN("Stay here"), TRN("Always skip") };
-	str_copy(it->label, sizeof it->label, tr(names[i]));
+	str_copy(it->label, sizeof it->label, tr(scan_names[i]));
 	item_num(it, (uint16_t)(i + 1u));
 	if (i == 2)
 		it->flags |= UI_ITEM_DIM;
@@ -6592,7 +6639,7 @@ static void scan_select(uint16_t i, bool hold)
 		ui_st.scanning = false;
 		ui_go_home();
 		ui_toast(TR("Scan stopped here"));
-	} else {
+	} else if (i == 2) {
 		ui_toast(TR("Edit scan lists in qdmr"));
 	}
 }
@@ -6601,6 +6648,82 @@ static const ui_scr_def_t scan_screen = {
 	.name = "scan", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN("Scan"), .hint = TRN("1-3 pick  Back"),
 	.count = scan_count, .item = scan_item, .select = scan_select,
 };
+
+#if CONFIG_F_COUNTER
+// Close Call / F counter (radio/close_call.h): the hardware scan's phase, frequency and tone
+static void f_counter_draw(void)
+{
+	const radio_view_t *v = ui_view();
+	const ui_layout_t *L = &ui_layout;
+	int w = gfx_width();
+	char buf[32];
+	sbuf_t b;
+	const char *state;
+	gfx_clear(ui_col.bg);
+	switch (v->cc_phase) {
+	case CC_SEARCH: state = TR("Search Freq"); break;
+	case CC_TONE: state = TR("Search Tone"); break;
+	case CC_DONE: state = TR("Complete"); break;
+	case CC_FAILED: state = TR("Failed"); break;
+	default: state = TR("Off"); break;
+	}
+	int y = ui_draw_top(v, &ui_st, TR("F counter"), NULL) + 2;
+	gfx_text(L->large, (w - gfx_text_width(L->large, state)) / 2, y, state, ui_col.fg);
+	y += L->large->h + 4;
+
+	sb_init(&b, buf, sizeof buf);
+	if (v->cc_hz != 0) {
+		sb_str(&b, TR("Freq:"));
+		sb_freq(&b, v->cc_hz);
+	} else {
+		sb_str(&b, TR("Freq:---.-----"));
+	}
+	gfx_text(L->medium, (w - gfx_text_width(L->medium, buf)) / 2, y, buf, ui_col.fg);
+	y += L->medium->h + 2;
+
+	sb_init(&b, buf, sizeof buf);
+	if (v->cc_phase == CC_DONE) {
+		if (v->cc_tone_type != CC_TONE_NONE) {
+			subtone_t t = { v->cc_tone_type, v->cc_tone_value };
+			sb_str(&b, TR("Tone:"));
+			sb_tone(&b, &t);
+		} else {
+			sb_str(&b, TR("Tone:None"));
+		}
+	} else {
+		sb_str(&b, TR("Tone:---"));
+	}
+	gfx_text(L->medium, (w - gfx_text_width(L->medium, buf)) / 2, y, buf, ui_col.fg);
+	ui_draw_bottom(&ui_st, TR("OK done  # again  Back stop"));
+}
+
+static bool f_counter_key(const input_event_t *ev)
+{
+	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG;
+	if (!press) {
+		return false;
+	}
+	if (ev->action == ACT_BACK) {
+		ui_svc_close_call(false);
+		ui_pop();
+		return true;
+	}
+	if (ev->action == ACT_SELECT) {
+		ui_pop();	// the radio tuned the VFO to the found frequency
+		return true;
+	}
+	if (ev->action == ACT_CONTEXT) {
+		ui_svc_close_call(true);	// start a fresh search, staying on this screen
+		ui_toast(TR("Scanning again"));
+		return true;
+	}
+	return false;
+}
+
+static const ui_scr_def_t f_counter_screen = {
+	.name = "fcounter", .flags = 0, .key = f_counter_key, .draw = f_counter_draw,
+};
+#endif
 
 // ======================= Screens with their own drawing =======================
 
@@ -6704,6 +6827,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_TOOLS] = &tools_screen, [SCR_SETTINGS] = &settings_screen, [SCR_GROUP] = &group_screen,
 	[SCR_PICKER] = &picker_screen, [SCR_INFO] = &info_screen, [SCR_CONFIRM] = &confirm_screen,
 	[SCR_DIAG] = &diag_screen, [SCR_EMERGENCY] = &emergency_screen, [SCR_SCAN] = &scan_screen,
+#if CONFIG_F_COUNTER
+	[SCR_F_COUNTER] = &f_counter_screen,
+#endif
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
 	[SCR_ABOUT] = &about_screen,

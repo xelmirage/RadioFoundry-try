@@ -695,8 +695,56 @@ static void test_detect(void)
 	chip.css = NULL;
 }
 
+static void test_scan(void)
+{
+	fd6818_t dev;
+	reset_chip();
+	fd6818_attach(&dev, bus());
+	chip.regs[0x32] = 0x0244;
+	chip.regs[0x0D] = 0x0271;
+	chip.regs[0x0E] = 0x7078;
+	chip.regs[0x68] = 0x0723;
+	chip.regs[0x69] = 0x02F8;
+	chip.regs[0x6A] = 0x0946;
+
+	fd6818_scan_start(&dev);
+	CHECK(chip.regs[0x32] == 0x0245);
+	uint32_t hz = 0;
+	CHECK(fd6818_scan_result(&dev, &hz) && hz == 409887920u);
+	chip.regs[0x0D] = 0x8271;	// busy
+	CHECK(!fd6818_scan_result(&dev, &hz));
+	fd6818_scan_stop(&dev);
+	CHECK(chip.regs[0x32] == 0x0244);
+
+	uint16_t tone = 0;
+	bool inv = false;
+	CHECK(fd6818_css_ctcss(&dev, &tone) && tone == 885);	// 88.5 Hz
+	chip.regs[0x68] = 0x8723;	// busy
+	CHECK(!fd6818_css_ctcss(&dev, &tone));
+	chip.regs[0x68] = subaudio_ctcss_word(1000, true);	// 100.0 Hz, not just the 88.5 vector
+	CHECK(fd6818_css_ctcss(&dev, &tone) && tone == 1000);
+	chip.regs[0x68] = 0x0723;
+
+	CHECK(fd6818_css_dcs(&dev, &tone, &inv) && tone == 0x146 && !inv);	// DCS 506
+	uint32_t w023 = subaudio_dcs_word(0x13);
+	chip.regs[0x69] = (uint16_t)((w023 >> 12) & 0x0FFFu);
+	chip.regs[0x6A] = (uint16_t)(w023 & 0x0FFFu);
+	CHECK(fd6818_css_dcs(&dev, &tone, &inv) && tone == 0x13 && !inv);	// DCS 023
+	chip.regs[0x69] = 0x02F8;	// back to 506 for the inverted case
+	chip.regs[0x6A] = 0x0946;
+	uint32_t iw = (~subaudio_dcs_word(0x146)) & 0x7FFFFFu;
+	chip.regs[0x69] = (uint16_t)((iw >> 12) & 0x0FFFu);
+	chip.regs[0x6A] = (uint16_t)(iw & 0x0FFFu);
+	CHECK(fd6818_css_dcs(&dev, &tone, &inv) && tone == 0x146 && inv);
+	chip.regs[0x69] = 0x4555;	// not a DCS word
+	chip.regs[0x6A] = 0x0555;
+	CHECK(!fd6818_css_dcs(&dev, &tone, &inv));
+	CHECK(chip.protocol_errors == 0);
+}
+
 int main(void)
 {
+	test_scan();
 	test_setup_b();
 	test_detect();
 	test_burst_split();

@@ -263,6 +263,14 @@ typedef struct {
 	uint8_t scan_skipped;	// nuisance-deleted stops
 	uint16_t scan_probes;	// this scan: stops probed (a carrier at the end of the dwell)
 	uint16_t scan_synced;	// ... stops where sync was heard (DMR: bursts with the channel's color code)
+#if CONFIG_F_COUNTER
+	// Close Call / F counter (radio/close_call.h)
+	uint8_t cc_phase;	// cc_phase_t: off, search, tone, done, failed
+	uint32_t cc_hz;		// the confirmed carrier, or the last scan result
+	uint8_t cc_tone_type;	// CC_TONE_*: none, CTCSS, DCS, DCS inverted
+	uint16_t cc_tone_value;	// CTCSS Hz x 10; DCS the 9-bit code
+	uint8_t cc_hits;	// scan results in the window
+#endif
 	bool rx2;		// dual watch hears both channels at once: the second receiver has the one not selected
 	uint8_t dual_busy;	// dual watch on one receiver: bit i, channel i had a signal when the receiver last looked
 				// at it during the wait after a call on the other (shown, not played)
@@ -419,6 +427,7 @@ typedef enum { RSCAN_STOP, RSCAN_ZONE, RSCAN_VFO, RSCAN_DUAL, RSCAN_CANCEL, RSCA
 void radio_req_scan(uint8_t cmd);		// radio_scan_cmd_t; TOGGLE: stop if scanning, else zone (or VFO in the VFO)
 void radio_req_scan_vfo(uint32_t lo_hz, uint32_t hi_hz);
 void radio_req_scan_dual(uint16_t pos);		// the current channel (selected) and zone position pos
+void radio_req_close_call(bool start);		// CONFIG_F_COUNTER: start/stop the F counter (VFO, FM only)
 // Dual watch (CONFIG_DUAL_WATCH; docs/spec/radio-features.md 2.1): the receiver alternates between two channels, each
 // a channel of any zone or the VFO (its own settings). ref[sel] is the selected one: PTT retunes to it, transmits,
 // and the watch goes on after. Asking again with the same pair only changes the selection. NULL: stop on the

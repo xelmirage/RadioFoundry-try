@@ -151,6 +151,10 @@ spec = "docs/spec/radio-features.md"
 switch = "DUAL_WATCH"
 spec = "docs/spec/radio-features.md"
 
+[feature.f_counter]
+switch = "F_COUNTER"
+spec = "docs/spec/radio-features.md"
+
 [feature.beep]
 switch = "BEEP"
 spec = "docs/spec/radio-features.md"

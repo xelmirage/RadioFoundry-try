@@ -533,3 +533,13 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		return DL_ST_BAD_ARG;
 	}
 }
+
+#if CONFIG_F_COUNTER
+void debuglink_view_f_counter(const radio_view_t *v, dl_text_t *t)
+{
+	static const char *const phases[] = { "off", "search", "tone", "done", "failed" };
+	dl_text(t, "cc=%s\ncc.hz=%u\ncc.tone=%u\ncc.tone_value=%u\ncc.hits=%u\n",
+		word(v->cc_phase, phases, 5), (unsigned)v->cc_hz, (unsigned)v->cc_tone_type,
+		(unsigned)v->cc_tone_value, (unsigned)v->cc_hits);
+}
+#endif

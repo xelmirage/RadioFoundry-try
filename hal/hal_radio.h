@@ -88,6 +88,13 @@ typedef struct {
 	// level's again. False: over the board's hardware limit. Any task may call it
 	uint16_t (*tx_drive_level)(uint32_t hz, uint8_t level);
 	bool (*tx_drive)(uint16_t drive);
+	// Optional (CONFIG_F_COUNTER): the Close Call / F counter hardware scan (BK4819-class). start/stop the frequency
+	// scan; result in Hz when ready; ctcss/dcs poll the CSS scan results. NULL = not supported
+	void (*close_call_start)(void);
+	void (*close_call_stop)(void);
+	bool (*close_call_result)(uint32_t *hz);
+	bool (*close_call_ctcss)(uint16_t *hz_x10);
+	bool (*close_call_dcs)(uint16_t *code, bool *inverted);
 } hal_radio_t;
 
 #endif

@@ -19,6 +19,9 @@
 #include "radio/roam.h"
 #include "settings/settings.h"	// SETTINGS_ROAM_ZONE_BYTES
 #endif
+#if CONFIG_F_COUNTER
+#include "radio/close_call.h"
+#endif
 
 #define RADIO_SM_CW		(CONFIG_HOTSPOT || CONFIG_SFR_CWID)	// the CW keyer (radio_sm.c)
 #define RADIO_POLL_MS		25	// status poll and squelch period
@@ -166,6 +169,7 @@ typedef enum {
 	RREQ_WAKE,		// radio_task.c: tick now (a DMR transmission ended: dmr_call_set_wake); never radio_sm_request
 	RREQ_VOLUME_HOLD,	// arg: 1 hold the level and ignore the knob (keys locked), 0 follow it again
 	RREQ_VFO_SFR,		// the VFO's SFR role (CONFIG_SFR): arg = byte A, as a channel's (sfr.h); VFO only
+	RREQ_CLOSE_CALL,	// CONFIG_F_COUNTER: arg 1 start, 0 stop
 } radio_req_type_t;
 
 // RREQ_TONE's argument: which (RADIO_TONE_*) in bits 25:24, the tone type in 23:16, the value in 15:0
@@ -423,6 +427,13 @@ typedef struct {
 #if CONFIG_SFR_CWID
 	radio_cwid_t cwid;		// the SFR repeater's ID schedule (the counts are in view.dmr)
 #endif
+#endif
+#if CONFIG_F_COUNTER
+	close_call_t finder;
+	uint32_t cc_scan_ms;		// when the current hardware scan started
+	uint32_t cc_origin_hz;		// the VFO frequency to restore on cancel
+	uint32_t cc_verify_ms;		// when the found frequency was tuned for the level check
+	bool cc_verifying;		// checking that the hit is strong enough before its tone scan
 #endif
 #if CONFIG_DMR_ROAMING
 	roam_t roam;

@@ -52,6 +52,9 @@
 #if CONFIG_SFR_CWID
 static void cw_cancel(radio_sm_t *sm);
 #endif
+#if CONFIG_F_COUNTER
+static void close_call_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms);
+#endif
 #if CONFIG_DMR_IP_GATEWAY
 #include "hostlink/hostlink_net_air.h"	// the IP gateway's air side (the data service's packet hook)
 #include "hostlink/hostlink_net.h"	// control station passthrough
@@ -2698,6 +2701,9 @@ static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
+#if CONFIG_F_COUNTER
+	close_call_stop(sm, true, now_ms);
+#endif
 	if (scan_on(sc)) {
 		scan_stop(sm, false, now_ms);
 	}
@@ -3085,6 +3091,129 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms) { (void)sm; (void)cancel; (void)now_ms; }
 static bool dual_running(const radio_sm_t *sm) { (void)sm; return false; }
 static bool dual_peeking(const radio_sm_t *sm) { (void)sm; return false; }
+#endif
+
+#if CONFIG_F_COUNTER
+// Close Call / F counter (radio/close_call.c decides; this starts the hardware scan, tunes and publishes it)
+static void close_call_publish(radio_sm_t *sm)
+{
+	sm->view.cc_phase = sm->finder.phase;
+	sm->view.cc_hz = sm->finder.found_hz != 0 ? sm->finder.found_hz : sm->finder.last_hz;
+	sm->view.cc_tone_type = sm->finder.tone.type;
+	sm->view.cc_tone_value = sm->finder.tone.value;
+	sm->view.cc_hits = sm->finder.hits;
+}
+
+static bool close_call_allowed(const radio_sm_t *sm)
+{
+	return board.radio != NULL && board.radio->close_call_start != NULL && sm->view.vfo &&
+	       sm->view.ch.mode == RADIO_MODE_FM && sm->view.state != RS_TX && !sm->hotspot && !sm->ptt;
+}
+
+static void close_call_start(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!close_call_allowed(sm)) {
+		return;
+	}
+	if (scan_on(&sm->scan)) {
+		scan_stop(sm, true, now_ms);
+	}
+	sm->cc_origin_hz = sm->view.ch.rx_hz;
+	sm->cc_verifying = false;
+	close_call_begin(&sm->finder, now_ms);
+	board.radio->close_call_start();
+	sm->cc_scan_ms = now_ms;
+	close_call_publish(sm);
+}
+
+static void close_call_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
+{
+	if (!close_call_on(&sm->finder) && sm->finder.phase != CC_DONE) {
+		return;
+	}
+	if (board.radio != NULL && board.radio->close_call_stop != NULL) {
+		board.radio->close_call_stop();
+	}
+	sm->cc_verifying = false;
+	if (cancel) {
+		vfo_set_hz(sm, sm->cc_origin_hz);
+		tune(sm, now_ms);
+	}
+	close_call_end(&sm->finder);
+	close_call_publish(sm);
+}
+
+static void close_call_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
+{
+	close_call_t *c = &sm->finder;
+	if (!close_call_on(c)) {
+		return;
+	}
+	if (sm->view.state == RS_TX || sm->hotspot || sm->ptt || sm->view.ch.mode != RADIO_MODE_FM ||
+	    !sm->view.vfo) {
+		close_call_stop(sm, true, now_ms);
+		return;
+	}
+	if (c->phase == CC_SEARCH) {
+		if (now_ms - sm->cc_scan_ms < CC_WAIT_MS) {
+			return;
+		}
+		uint32_t hz = 0;
+		bool ready = board.radio->close_call_result != NULL && board.radio->close_call_result(&hz);
+		cc_act_t act = close_call_poll(c, now_ms, ready, hz, false, NULL);
+		if (act == CC_ACT_SCAN) {
+			board.radio->close_call_start();
+			sm->cc_scan_ms = now_ms;
+		} else if (act == CC_ACT_TONE) {
+			board.radio->close_call_stop();
+			vfo_set_hz(sm, c->found_hz);
+			tune(sm, now_ms);
+			sm->cc_verifying = true;
+			sm->cc_verify_ms = now_ms;
+		}
+		close_call_publish(sm);
+		return;
+	}
+	if (c->phase == CC_TONE) {
+		if (sm->cc_verifying) {
+			if (now_ms - sm->cc_verify_ms < CC_VERIFY_MS) {
+				return;
+			}
+			sm->cc_verifying = false;
+			uint8_t sq = sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT;
+			uint16_t tighter = (uint16_t)sq + CC_VERIFY_SQUELCH_STEPS;
+			if (tighter > RADIO_SQUELCH_MAX) {
+				tighter = RADIO_SQUELCH_MAX;
+			}
+			if (st->noise >= radio_sm_squelch_open_below((uint8_t)tighter)) {
+				// too weak: the hardware scan found it, the tighter squelch does not. Search again.
+				close_call_begin(c, now_ms);
+				board.radio->close_call_start();
+				sm->cc_scan_ms = now_ms;
+				close_call_publish(sm);
+				return;
+			}
+		}
+		cc_tone_t tone = { CC_TONE_NONE, 0 };
+		bool have = false;
+		uint16_t v = 0;
+		bool inverted = false;
+		// DCS first: a DCS signal also puts energy at its 134.4 Hz bit rate, which the CTCSS scan can mistake for a
+		// tone. A non-standard result here falls through; the CTCSS filter below rejects 134.4 and the rest.
+		if (board.radio->close_call_dcs != NULL && board.radio->close_call_dcs(&v, &inverted)) {
+			if (close_call_tone_from_dcs(v, inverted, &tone)) {
+				have = true;
+			}
+		}
+		if (!have && board.radio->close_call_ctcss != NULL && board.radio->close_call_ctcss(&v)) {
+			if (close_call_tone_from_ctcss(v, &tone)) {
+				have = true;
+			}
+		}
+		close_call_poll(c, now_ms, false, 0, have, &tone);
+		close_call_publish(sm);
+	}
+}
 #endif
 
 static void persist(radio_sm_t *sm, uint32_t now_ms);
@@ -5737,6 +5866,15 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		}
 		break;
 #endif
+#if CONFIG_F_COUNTER
+	case RREQ_CLOSE_CALL:
+		if (req->arg) {
+			close_call_start(sm, now_ms);
+		} else {
+			close_call_stop(sm, true, now_ms);
+		}
+		break;
+#endif
 	case RREQ_BEEP:
 		if (req->arg == BEEP_KEY && !sm->set.key_beep) {
 			break;
@@ -6222,6 +6360,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		scan_talked(&sm->scan, now_ms);	// transmitting: the wait after it starts when it ends
 	}
 #endif
+#endif
+#if CONFIG_F_COUNTER
+	close_call_service(sm, &st, now_ms);
 #endif
 #if CONFIG_VOX
 	vox_poll(sm, now_ms);

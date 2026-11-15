@@ -13,6 +13,7 @@ areas and says nothing about menus, screens or keys: the UI is designed in `docs
 |---|---|---|
 | FM voice, 12.5 and 25 kHz, squelch, monitor, repeater reverse | `FM` | [radio-features.md](radio-features.md) |
 | CTCSS and DCS encode and decode, tone scan | `SUBTONE` | [radio-features.md](radio-features.md) |
+| Close Call / F counter: hardware frequency and CTCSS/DCS scan | `F_COUNTER` | [radio-features.md](radio-features.md) 2.3 |
 | 1750 Hz burst, roger beep; DTMF digits from the keys | `FM_TX_TONES`, `DTMF` | [radio-features.md](radio-features.md) |
 | VOX | `VOX` | [radio-features.md](radio-features.md) |
 | Air band AM receive, broadcast FM receive | `AM_RX`, `BCAST_FM` | [airband-and-broadcast.md](airband-and-broadcast.md) |

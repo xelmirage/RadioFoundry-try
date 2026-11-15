@@ -786,6 +786,36 @@ bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 	return true;
 }
 
+#if CONFIG_F_COUNTER
+// Close Call / F counter: the FD6818's BK4819-class hardware scan (docs/spec/radio-features.md 2.3)
+static void cc_start(void)
+{
+	if (mode == RADIO_MODE_FM) {
+		fd6818_scan_start(&fd);
+	}
+}
+
+static void cc_stop(void)
+{
+	fd6818_scan_stop(&fd);
+}
+
+static bool cc_result(uint32_t *hz)
+{
+	return mode == RADIO_MODE_FM && fd6818_scan_result(&fd, hz);
+}
+
+static bool cc_ctcss(uint16_t *hz_x10)
+{
+	return mode == RADIO_MODE_FM && fd6818_css_ctcss(&fd, hz_x10);
+}
+
+static bool cc_dcs(uint16_t *code, bool *inverted)
+{
+	return mode == RADIO_MODE_FM && fd6818_css_dcs(&fd, code, inverted);
+}
+#endif
+
 const hal_radio_t dm32_radio = {
 	.init = init,
 	.set_mode = set_mode,
@@ -808,6 +838,13 @@ const hal_radio_t dm32_radio = {
 	.volume = NULL,
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
+#endif
+#if CONFIG_F_COUNTER
+	.close_call_start = cc_start,
+	.close_call_stop = cc_stop,
+	.close_call_result = cc_result,
+	.close_call_ctcss = cc_ctcss,
+	.close_call_dcs = cc_dcs,
 #endif
 };
 

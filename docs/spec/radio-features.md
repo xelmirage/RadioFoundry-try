@@ -148,6 +148,30 @@ so (the debug link's `dual.both`).
 `ui_svc_receivers()` is 2 on such a radio, and `ui_svc_dual_rx(pane)` reports each pane's own receiver while the
 second one has its channel: the dual watch screens then show a call on each pane at once.
 
+### 2.3 Close Call / F counter (CONFIG_F_COUNTER)
+
+A board whose RF chip has the hardware frequency and sub-audio scan can capture a nearby carrier and identify its
+CTCSS/DCS. The entry is Tools > **F counter**, the row after **Scan**; it runs only in the VFO, on an FM channel.
+
+1. The RF chip's frequency scan runs for 0.2 s (`CC_WAIT_MS`). The result is the carrier in 10 Hz units.
+2. Three results in a row within 1 kHz (`CC_HITS`, `CC_HIT_WINDOW_HZ`) confirm the frequency; an unstable result starts
+   the count again.
+3. The radio tunes to the confirmed frequency and, after 100 ms (`CC_VERIFY_MS`), checks its level: the hit must be
+   `CC_VERIFY_SQUELCH_STEPS` squelch steps above the radio's squelch setting, so a weak hit goes back to searching.
+   It then waits 500 ms for the CSS scan to settle (`CC_TONE_SETTLE_MS`) and polls it: the same CTCSS tone, or the
+   same DCS code and polarity, in two scans confirms it (`CC_TONE_HITS`). DCS is checked first: a DCS signal's
+   134.4 Hz bit rate can look like a CTCSS tone, and only standard CTCSS tones (within 1 Hz) are accepted. No tone
+   after 16 s (`CC_TONE_TIMEOUT_MS`) keeps the frequency and reports none.
+4. OK leaves the VFO on the found frequency; **#** starts a new search without leaving the screen; Back stops the
+   search and restores the VFO frequency it started on.
+
+The frequency is the chip's measurement: 10 Hz resolution, limited by the radio's reference accuracy and the signal.
+It is not a calibrated frequency counter. The scan covers the current receive path, not the whole band.
+
+Requests: `radio_req_close_call(start)`; the view has `cc_phase`, `cc_hz`, `cc_tone_type`, `cc_tone_value` and
+`cc_hits`. The debug link's `f_counter` section has the same fields. Host tests: `tests/host/closeCallTest.c`; HIL:
+`tests/hil/test_f_counter.py`.
+
 ## 3. FM transmit extras
 
 ### 3.1 Busy channel lockout and TX inhibit
